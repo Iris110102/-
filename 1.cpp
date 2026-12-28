@@ -1,17 +1,34 @@
 #include <iostream>
 #include <cstdlib>
 #include <ctime>
-#include <conio.h>   // 偵測鍵盤按鍵 (_kbhit, _getch)
-#include <windows.h> // 暫停時間 (Sleep) 與游標控制
+#include <unistd.h>
+#include <termios.h>
+#include <fcntl.h>
 
 using namespace std;
 
+// Linux 版的即時偵測鍵盤函式 (取代 Windows 的 _kbhit 和 _getch)
+int kbhit() {
+    struct termios oldt, newt;
+    int ch, oldf;
+    tcgetattr(STDIN_FILENO, &oldt);
+    newt = oldt;
+    newt.c_lflag &= ~(ICANON | ECHO);
+    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
+    oldf = fcntl(STDIN_FILENO, F_GETFL, 0);
+    fcntl(STDIN_FILENO, F_SETFL, oldf | O_NONBLOCK);
+    ch = getchar();
+    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
+    fcntl(STDIN_FILENO, F_SETFL, oldf);
+    if (ch != EOF) {
+        ungetc(ch, stdin);
+        return 1;
+    }
+    return 0;
+}
+
 int main() {
     srand(time(0));
-
-    // 隱藏閃爍游標，畫面看起來更順
-    CONSOLE_CURSOR_INFO info = {100, FALSE};
-    SetConsoleCursorInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info);
 
     char a[10][15] = {
         {'|',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ',' ','|'},
@@ -34,67 +51,42 @@ int main() {
     };
 
     int n = rand() % 4;
-    int startRow = 0; // 從最上面第 0 列開始掉
-    int startCol = 6; // 中間位置
+    int startRow = 0;
+    int startCol = 6;
 
-    // 【機關 1】遊戲主迴圈：一直重複執行直到程式結束
     while (true) {
-        
-        // 【機關 2】偷看有沒有按鍵盤 (A左移、D右移、S加速)
-        if (_kbhit()) {
-            char key = _getch();
-            if ((key == 'a' || key == 'A') && startCol > 1) {
-                startCol--; // 沒撞到左牆(|)就往左移
-            }
-            if ((key == 'd' || key == 'D') && startCol < 11) {
-                startCol++; // 沒撞到右牆(|)就往右移
-            }
-            if ((key == 's' || key == 'S') && startRow < 7) {
-                startRow++; // 加速往下一格
-            }
+        if (kbhit()) {
+            char key = getchar();
+            if ((key == 'a' || key == 'A') && startCol > 1) startCol--;
+            if ((key == 'd' || key == 'D') && startCol < 11) startCol++;
+            if ((key == 's' || key == 'S') && startRow < 7) startRow++;
         }
 
-        // 把方塊貼到地圖 a 上
-        for (int i = 0; i < 2; i++) {
-            for (int j = 0; j < 3; j++) {
-                if (b[n][i][j] == '*') {
-                    a[startRow + i][startCol + j] = '*';
-                }
-            }
-        }
+        for (int i = 0; i < 2; i++)
+            for (int j = 0; j < 3; j++)
+                if (b[n][i][j] == '*') a[startRow + i][startCol + j] = '*';
 
-        // 把游標拉回左上角重畫畫面
-        COORD pos = {0, 0};
-        SetConsoleCursorPosition(GetStdHandle(STD_OUTPUT_HANDLE), pos);
-
+        // ANSI 控制碼：清除螢幕並將游標移回左上角
+        cout << "\033[H\033[J";
         for (int i = 0; i < 10; i++) {
-            for (int j = 0; j < 15; j++) {
-                cout << a[i][j];
-            }
+            for (int j = 0; j < 15; j++) cout << a[i][j];
             cout << endl;
         }
-        cout << "操作：按 A 左移 / D 右移 / S 加速\n";
+        cout << "操作：A 左移 / D 右移 / S 加速\n";
 
-        Sleep(400); // 暫停 0.4 秒 (決定掉落速度)
+        usleep(400000); // 400,000 微秒 = 0.4 秒
 
-        // 檢查是不是到底部地板 '_' 上方了
         if (startRow < 7) {
-            // 【機關 3】還沒到底：先把剛剛貼上去的 '*' 擦掉，準備往下一格移動
-            for (int i = 0; i < 2; i++) {
-                for (int j = 0; j < 3; j++) {
-                    if (b[n][i][j] == '*') {
-                        a[startRow + i][startCol + j] = ' ';
-                    }
-                }
-            }
-            startRow++; // 往下掉一格！
+            for (int i = 0; i < 2; i++)
+                for (int j = 0; j < 3; j++)
+                    if (b[n][i][j] == '*') a[startRow + i][startCol + j] = ' ';
+            startRow++;
         } else {
-            // 到底部了！不擦掉直接留在原地，並從最上面抽一塊新的
             n = rand() % 4;
             startRow = 0;
             startCol = 6;
         }
     }
-
     return 0;
 }
+
